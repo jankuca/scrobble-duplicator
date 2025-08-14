@@ -141,6 +141,7 @@ Options:
 - `-s, --source <username>`: Source Last.fm username to copy from (required)
 - `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
 - `--api-secret <secret>`: Last.fm API secret (required for authentication)
+- `-d, --dry-run`: Show what would be copied without actually copying
 - `-i, --interval <seconds>`: Check interval in seconds (default: 30)
 
 #### Validate user
@@ -168,6 +169,9 @@ scrobble-duplicator browse --source alice --dry-run
 
 # Watch mode - monitor for new scrobbles every 60 seconds
 scrobble-duplicator watch --source alice --interval 60
+
+# Watch mode with dry run - see what would be copied without actually copying
+scrobble-duplicator watch --source alice --dry-run --interval 30
 ```
 
 ## Development Scripts

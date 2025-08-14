@@ -1,4 +1,5 @@
 import open from 'open';
+import readline from 'readline';
 import { LastfmApi } from './api.js';
 
 export interface AuthSession {
@@ -33,9 +34,15 @@ export class LastfmAuth {
 
     await open(authUrl);
 
-    // Wait for user to press Enter
+    // Wait for user to press Enter using readline
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
+
     await new Promise<void>((resolve) => {
-      process.stdin.once('data', () => {
+      rl.question('', () => {
+        rl.close();
         resolve();
       });
     });

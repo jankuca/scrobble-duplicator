@@ -135,6 +135,7 @@ program
     '--api-secret <secret>',
     'Last.fm API secret (required for authentication)'
   )
+  .option('-d, --dry-run', 'Show what would be copied without actually copying')
   .option('-i, --interval <seconds>', 'Check interval in seconds', '30')
   .action(async (options) => {
     try {
@@ -142,9 +143,16 @@ program
       console.log(chalk.gray(`Source: ${options.source}`));
       console.log(chalk.gray(`Check interval: ${options.interval} seconds`));
 
+      if (options.dryRun) {
+        console.log(
+          chalk.yellow('⚠️  Dry run mode - no actual copying will occur')
+        );
+      }
+
       const duplicator = new ScrobbleDuplicator({
         apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
         apiSecret: options.apiSecret || process.env['LASTFM_API_SECRET'],
+        dryRun: options.dryRun || false,
       });
 
       // Validate source user
