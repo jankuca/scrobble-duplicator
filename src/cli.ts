@@ -58,6 +58,108 @@ program
   });
 
 program
+  .command('browse')
+  .description('Browse and select scrobbles to copy from source to target user')
+  .requiredOption('-s, --source <username>', 'Source Last.fm username')
+  .requiredOption('-t, --target <username>', 'Target Last.fm username')
+  .option('-k, --api-key <key>', 'Last.fm API key')
+  .option('-d, --dry-run', 'Show what would be copied without actually copying')
+  .action(async (options) => {
+    try {
+      console.log(chalk.blue('🎵 Scrobble Duplicator - Browse Mode'));
+      console.log(chalk.gray(`Source: ${options.source}`));
+      console.log(chalk.gray(`Target: ${options.target}`));
+
+      if (options.dryRun) {
+        console.log(
+          chalk.yellow('⚠️  Dry run mode - no actual copying will occur')
+        );
+      }
+
+      const duplicator = new ScrobbleDuplicator({
+        apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
+        dryRun: options.dryRun || false,
+      });
+
+      // Validate both users
+      const sourceValid = await duplicator.validateUser(options.source);
+      const targetValid = await duplicator.validateUser(options.target);
+
+      if (!sourceValid || !targetValid) {
+        throw new Error('User validation failed');
+      }
+
+      // Browse and select starting scrobble
+      const selectedScrobble = await duplicator.browseAndSelectScrobbles(
+        options.source
+      );
+
+      if (!selectedScrobble) {
+        console.log(chalk.yellow('No scrobble selected. Operation cancelled.'));
+        return;
+      }
+
+      // Copy from selected scrobble to most recent
+      await duplicator.copyFromScrobble(
+        options.source,
+        options.target,
+        selectedScrobble
+      );
+
+      console.log(chalk.green('✅ Browse and copy operation completed!'));
+    } catch (error) {
+      console.error(
+        chalk.red('❌ Error:'),
+        error instanceof Error ? error.message : error
+      );
+      process.exit(1);
+    }
+  });
+
+program
+  .command('watch')
+  .description(
+    'Watch source user and copy new scrobbles to target user in real-time'
+  )
+  .requiredOption('-s, --source <username>', 'Source Last.fm username')
+  .requiredOption('-t, --target <username>', 'Target Last.fm username')
+  .option('-k, --api-key <key>', 'Last.fm API key')
+  .option('-i, --interval <seconds>', 'Check interval in seconds', '30')
+  .action(async (options) => {
+    try {
+      console.log(chalk.blue('🎵 Scrobble Duplicator - Watch Mode'));
+      console.log(chalk.gray(`Source: ${options.source}`));
+      console.log(chalk.gray(`Target: ${options.target}`));
+      console.log(chalk.gray(`Check interval: ${options.interval} seconds`));
+
+      const duplicator = new ScrobbleDuplicator({
+        apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
+      });
+
+      // Validate both users
+      const sourceValid = await duplicator.validateUser(options.source);
+      const targetValid = await duplicator.validateUser(options.target);
+
+      if (!sourceValid || !targetValid) {
+        throw new Error('User validation failed');
+      }
+
+      // Start watching
+      await duplicator.watchAndCopy(
+        options.source,
+        options.target,
+        parseInt(options.interval, 10)
+      );
+    } catch (error) {
+      console.error(
+        chalk.red('❌ Error:'),
+        error instanceof Error ? error.message : error
+      );
+      process.exit(1);
+    }
+  });
+
+program
   .command('validate')
   .description('Validate Last.fm API credentials and user access')
   .requiredOption('-u, --username <username>', 'Last.fm username to validate')

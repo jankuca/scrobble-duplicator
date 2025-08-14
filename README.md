@@ -78,11 +78,13 @@ You can provide your Last.fm API key in three ways:
 
 ### Commands
 
-#### Copy scrobbles
+#### Copy scrobbles (simple)
 
 ```bash
 scrobble-duplicator copy --source SOURCE_USERNAME --target TARGET_USERNAME
 ```
+
+Copy a limited number of recent scrobbles from source to target user.
 
 Options:
 
@@ -91,6 +93,36 @@ Options:
 - `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
 - `-d, --dry-run`: Show what would be copied without actually copying
 - `--limit <number>`: Limit number of scrobbles to copy (default: 100)
+
+#### Browse and copy scrobbles
+
+```bash
+scrobble-duplicator browse --source SOURCE_USERNAME --target TARGET_USERNAME
+```
+
+Browse through recent scrobbles with pagination and select a starting point. Copies all scrobbles from the selected one to the most recent.
+
+Options:
+
+- `-s, --source <username>`: Source Last.fm username (required)
+- `-t, --target <username>`: Target Last.fm username (required)
+- `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
+- `-d, --dry-run`: Show what would be copied without actually copying
+
+#### Watch and copy in real-time
+
+```bash
+scrobble-duplicator watch --source SOURCE_USERNAME --target TARGET_USERNAME
+```
+
+Continuously monitor the source user for new scrobbles and copy them to the target user in real-time.
+
+Options:
+
+- `-s, --source <username>`: Source Last.fm username (required)
+- `-t, --target <username>`: Target Last.fm username (required)
+- `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
+- `-i, --interval <seconds>`: Check interval in seconds (default: 30)
 
 #### Validate user
 
@@ -106,14 +138,17 @@ Options:
 ### Examples
 
 ```bash
-# Dry run to see what would be copied
-scrobble-duplicator copy --source alice --target bob --dry-run
-
-# Copy up to 50 scrobbles
-scrobble-duplicator copy --source alice --target bob --limit 50
-
 # Validate a user exists
 scrobble-duplicator validate --username alice
+
+# Simple copy - copy recent 50 scrobbles (dry run)
+scrobble-duplicator copy --source alice --target bob --limit 50 --dry-run
+
+# Browse and select - interactive selection of starting point
+scrobble-duplicator browse --source alice --target bob --dry-run
+
+# Watch mode - monitor for new scrobbles every 60 seconds
+scrobble-duplicator watch --source alice --target bob --interval 60
 ```
 
 ## Development Scripts

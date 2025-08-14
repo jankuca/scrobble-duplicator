@@ -43,4 +43,32 @@ describe('ScrobbleDuplicator', () => {
       expect(typeof duplicator.copyScrobbles).toBe('function');
     });
   });
+
+  describe('browseAndSelectScrobbles', () => {
+    it('should be defined', () => {
+      expect(duplicator.browseAndSelectScrobbles).toBeDefined();
+      expect(typeof duplicator.browseAndSelectScrobbles).toBe('function');
+    });
+  });
+
+  describe('copyFromScrobble', () => {
+    it('should be defined', () => {
+      expect(duplicator.copyFromScrobble).toBeDefined();
+      expect(typeof duplicator.copyFromScrobble).toBe('function');
+    });
+  });
+
+  describe('watchAndCopy', () => {
+    it('should be defined', () => {
+      expect(duplicator.watchAndCopy).toBeDefined();
+      expect(typeof duplicator.watchAndCopy).toBe('function');
+    });
+  });
+
+  describe('getRecentTracksSimple', () => {
+    it('should be defined', () => {
+      expect(duplicator.getRecentTracksSimple).toBeDefined();
+      expect(typeof duplicator.getRecentTracksSimple).toBe('function');
+    });
+  });
 });
