@@ -17,18 +17,21 @@ program
 
 program
   .command('copy')
-  .description('Copy scrobbles from source user to target user')
-  .requiredOption('-s, --source <username>', 'Source Last.fm username')
-  .requiredOption('-t, --target <username>', 'Target Last.fm username')
+  .description('Copy recent scrobbles from source user to your account')
+  .requiredOption(
+    '-s, --source <username>',
+    'Source Last.fm username to copy from'
+  )
   .option('-k, --api-key <key>', 'Last.fm API key')
+  .option(
+    '--api-secret <secret>',
+    'Last.fm API secret (required for authentication)'
+  )
   .option('-d, --dry-run', 'Show what would be copied without actually copying')
   .option('--limit <number>', 'Limit number of scrobbles to copy', '100')
   .action(async (options) => {
     try {
       console.log(chalk.blue('🎵 Scrobble Duplicator'));
-      console.log(
-        chalk.gray(`Copying from ${options.source} to ${options.target}`)
-      );
 
       if (options.dryRun) {
         console.log(
@@ -38,12 +41,12 @@ program
 
       const duplicator = new ScrobbleDuplicator({
         apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
+        apiSecret: options.apiSecret || process.env['LASTFM_API_SECRET'],
         dryRun: options.dryRun || false,
       });
 
       await duplicator.copyScrobbles({
         sourceUser: options.source,
-        targetUser: options.target,
         limit: parseInt(options.limit, 10),
       });
 
@@ -59,16 +62,22 @@ program
 
 program
   .command('browse')
-  .description('Browse and select scrobbles to copy from source to target user')
-  .requiredOption('-s, --source <username>', 'Source Last.fm username')
-  .requiredOption('-t, --target <username>', 'Target Last.fm username')
+  .description(
+    'Browse and select scrobbles to copy from source user to your account'
+  )
+  .requiredOption(
+    '-s, --source <username>',
+    'Source Last.fm username to copy from'
+  )
   .option('-k, --api-key <key>', 'Last.fm API key')
+  .option(
+    '--api-secret <secret>',
+    'Last.fm API secret (required for authentication)'
+  )
   .option('-d, --dry-run', 'Show what would be copied without actually copying')
   .action(async (options) => {
     try {
       console.log(chalk.blue('🎵 Scrobble Duplicator - Browse Mode'));
-      console.log(chalk.gray(`Source: ${options.source}`));
-      console.log(chalk.gray(`Target: ${options.target}`));
 
       if (options.dryRun) {
         console.log(
@@ -78,15 +87,15 @@ program
 
       const duplicator = new ScrobbleDuplicator({
         apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
+        apiSecret: options.apiSecret || process.env['LASTFM_API_SECRET'],
         dryRun: options.dryRun || false,
       });
 
-      // Validate both users
+      // Validate source user
       const sourceValid = await duplicator.validateUser(options.source);
-      const targetValid = await duplicator.validateUser(options.target);
 
-      if (!sourceValid || !targetValid) {
-        throw new Error('User validation failed');
+      if (!sourceValid) {
+        throw new Error('Source user validation failed');
       }
 
       // Browse and select starting scrobble
@@ -100,11 +109,7 @@ program
       }
 
       // Copy from selected scrobble to most recent
-      await duplicator.copyFromScrobble(
-        options.source,
-        options.target,
-        selectedScrobble
-      );
+      await duplicator.copyFromScrobble(options.source, selectedScrobble);
 
       console.log(chalk.green('✅ Browse and copy operation completed!'));
     } catch (error) {
@@ -119,35 +124,39 @@ program
 program
   .command('watch')
   .description(
-    'Watch source user and copy new scrobbles to target user in real-time'
+    'Watch source user and copy new scrobbles to your account in real-time'
   )
-  .requiredOption('-s, --source <username>', 'Source Last.fm username')
-  .requiredOption('-t, --target <username>', 'Target Last.fm username')
+  .requiredOption(
+    '-s, --source <username>',
+    'Source Last.fm username to copy from'
+  )
   .option('-k, --api-key <key>', 'Last.fm API key')
+  .option(
+    '--api-secret <secret>',
+    'Last.fm API secret (required for authentication)'
+  )
   .option('-i, --interval <seconds>', 'Check interval in seconds', '30')
   .action(async (options) => {
     try {
       console.log(chalk.blue('🎵 Scrobble Duplicator - Watch Mode'));
       console.log(chalk.gray(`Source: ${options.source}`));
-      console.log(chalk.gray(`Target: ${options.target}`));
       console.log(chalk.gray(`Check interval: ${options.interval} seconds`));
 
       const duplicator = new ScrobbleDuplicator({
         apiKey: options.apiKey || process.env['LASTFM_API_KEY'],
+        apiSecret: options.apiSecret || process.env['LASTFM_API_SECRET'],
       });
 
-      // Validate both users
+      // Validate source user
       const sourceValid = await duplicator.validateUser(options.source);
-      const targetValid = await duplicator.validateUser(options.target);
 
-      if (!sourceValid || !targetValid) {
-        throw new Error('User validation failed');
+      if (!sourceValid) {
+        throw new Error('Source user validation failed');
       }
 
       // Start watching
       await duplicator.watchAndCopy(
         options.source,
-        options.target,
         parseInt(options.interval, 10)
       );
     } catch (error) {

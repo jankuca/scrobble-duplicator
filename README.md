@@ -62,7 +62,9 @@ You can provide your Last.fm API key in three ways:
 
    ```bash
    cp .env.example .env
-   # Edit .env and set: LASTFM_API_KEY=your-api-key-here
+   # Edit .env and set your API credentials:
+   # LASTFM_API_KEY=your-api-key-here
+   # LASTFM_API_SECRET=your-api-secret-here (required for authentication)
    ```
 
 2. Environment variable:
@@ -73,55 +75,72 @@ You can provide your Last.fm API key in three ways:
 
 3. Command line option:
    ```bash
-   scrobble-duplicator copy --api-key "your-api-key-here" [other options]
+   scrobble-duplicator copy --api-key "your-api-key-here" --api-secret "your-api-secret-here" [other options]
    ```
+
+### Authentication
+
+The app uses Last.fm's authentication system to securely copy scrobbles to your account. When you run a command that requires authentication (copy, browse, or watch), the app will:
+
+1. **Get an authentication token** from Last.fm
+2. **Open your browser** to authorize the application
+3. **Exchange the token** for a session key after you authorize
+
+After successful authentication, the app will display your session credentials. You can add these to your `.env` file to skip the authentication flow in future runs:
+
+```bash
+LASTFM_SESSION_KEY=your-session-key-here
+LASTFM_USERNAME=your-username-here
+```
+
+**Note**: You need both an API key AND API secret for authentication. The API secret is required to generate secure signatures for authenticated requests.
 
 ### Commands
 
 #### Copy scrobbles (simple)
 
 ```bash
-scrobble-duplicator copy --source SOURCE_USERNAME --target TARGET_USERNAME
+scrobble-duplicator copy --source SOURCE_USERNAME
 ```
 
-Copy a limited number of recent scrobbles from source to target user.
+Copy a limited number of recent scrobbles from source user to your authenticated account.
 
 Options:
 
-- `-s, --source <username>`: Source Last.fm username (required)
-- `-t, --target <username>`: Target Last.fm username (required)
+- `-s, --source <username>`: Source Last.fm username to copy from (required)
 - `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
+- `--api-secret <secret>`: Last.fm API secret (required for authentication)
 - `-d, --dry-run`: Show what would be copied without actually copying
 - `--limit <number>`: Limit number of scrobbles to copy (default: 100)
 
 #### Browse and copy scrobbles
 
 ```bash
-scrobble-duplicator browse --source SOURCE_USERNAME --target TARGET_USERNAME
+scrobble-duplicator browse --source SOURCE_USERNAME
 ```
 
-Browse through recent scrobbles with pagination and select a starting point. Copies all scrobbles from the selected one to the most recent.
+Browse through recent scrobbles with pagination and select a starting point. Copies all scrobbles from the selected one to the most recent to your authenticated account.
 
 Options:
 
-- `-s, --source <username>`: Source Last.fm username (required)
-- `-t, --target <username>`: Target Last.fm username (required)
+- `-s, --source <username>`: Source Last.fm username to copy from (required)
 - `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
+- `--api-secret <secret>`: Last.fm API secret (required for authentication)
 - `-d, --dry-run`: Show what would be copied without actually copying
 
 #### Watch and copy in real-time
 
 ```bash
-scrobble-duplicator watch --source SOURCE_USERNAME --target TARGET_USERNAME
+scrobble-duplicator watch --source SOURCE_USERNAME
 ```
 
-Continuously monitor the source user for new scrobbles and copy them to the target user in real-time.
+Continuously monitor the source user for new scrobbles and copy them to your authenticated account in real-time.
 
 Options:
 
-- `-s, --source <username>`: Source Last.fm username (required)
-- `-t, --target <username>`: Target Last.fm username (required)
+- `-s, --source <username>`: Source Last.fm username to copy from (required)
 - `-k, --api-key <key>`: Last.fm API key (optional if set via environment)
+- `--api-secret <secret>`: Last.fm API secret (required for authentication)
 - `-i, --interval <seconds>`: Check interval in seconds (default: 30)
 
 #### Validate user
@@ -142,13 +161,13 @@ Options:
 scrobble-duplicator validate --username alice
 
 # Simple copy - copy recent 50 scrobbles (dry run)
-scrobble-duplicator copy --source alice --target bob --limit 50 --dry-run
+scrobble-duplicator copy --source alice --limit 50 --dry-run
 
 # Browse and select - interactive selection of starting point
-scrobble-duplicator browse --source alice --target bob --dry-run
+scrobble-duplicator browse --source alice --dry-run
 
 # Watch mode - monitor for new scrobbles every 60 seconds
-scrobble-duplicator watch --source alice --target bob --interval 60
+scrobble-duplicator watch --source alice --interval 60
 ```
 
 ## Development Scripts

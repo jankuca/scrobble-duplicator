@@ -1,14 +1,16 @@
 import ora from 'ora';
 import chalk from 'chalk';
+import { LastfmApi } from './api.js';
+import { LastfmAuth, AuthSession } from './auth.js';
 
 export interface ScrobbleDuplicatorConfig {
   apiKey?: string;
+  apiSecret?: string;
   dryRun?: boolean;
 }
 
 export interface CopyOptions {
   sourceUser: string;
-  targetUser: string;
   limit?: number;
 }
 
@@ -19,47 +21,11 @@ export interface Scrobble {
   timestamp: number;
 }
 
-interface LastFmApiResponse {
-  error?: number;
-  message?: string;
-}
-
-interface UserInfoResponse extends LastFmApiResponse {
-  user?: {
-    name: string;
-    realname: string;
-    playcount: string;
-  };
-}
-
-interface RecentTracksResponse extends LastFmApiResponse {
-  recenttracks?: {
-    '@attr': {
-      page: string;
-      total: string;
-      user: string;
-      perPage: string;
-      totalPages: string;
-    };
-    track: Array<{
-      name: string;
-      artist: string | { '#text': string };
-      album?: string | { '#text': string };
-      date?: {
-        uts: string;
-        '#text': string;
-      };
-      '@attr'?: {
-        nowplaying?: string;
-      };
-    }>;
-  };
-}
-
 export class ScrobbleDuplicator {
-  private apiKey: string;
+  private api: LastfmApi;
+  private auth?: LastfmAuth;
   private dryRun: boolean;
-  private baseUrl = 'https://ws.audioscrobbler.com/2.0/';
+  private session?: AuthSession;
 
   constructor(config: ScrobbleDuplicatorConfig) {
     if (!config.apiKey) {
@@ -68,24 +34,51 @@ export class ScrobbleDuplicator {
       );
     }
 
-    this.apiKey = config.apiKey;
+    this.api = new LastfmApi(config.apiKey, config.apiSecret);
     this.dryRun = config.dryRun || false;
+
+    // Initialize auth if API secret is provided
+    if (config.apiSecret) {
+      this.auth = new LastfmAuth(config.apiKey, config.apiSecret);
+    }
+
+    // Try to load existing session
+    const loadedSession = LastfmAuth.loadSession();
+    if (loadedSession && config.apiSecret) {
+      this.session = loadedSession;
+      this.api.setSession(this.session.sessionKey);
+    }
+  }
+
+  /**
+   * Ensure user is authenticated and return current user info
+   */
+  async ensureAuthenticated(): Promise<string> {
+    if (this.session) {
+      return this.session.username;
+    }
+
+    if (!this.auth) {
+      throw new Error(
+        'Authentication is required but no API secret provided. Please provide LASTFM_API_SECRET environment variable.'
+      );
+    }
+
+    console.log(chalk.yellow('🔐 Authentication required...'));
+    this.session = await this.auth.authenticate();
+    this.api.setSession(this.session.sessionKey);
+
+    // Show instructions for saving session
+    LastfmAuth.saveSessionInstructions(this.session);
+
+    return this.session.username;
   }
 
   async validateUser(username: string): Promise<boolean> {
     const spinner = ora(`Validating user ${username}...`).start();
 
     try {
-      const response = await fetch(
-        `${this.baseUrl}?method=user.getinfo&user=${username}&api_key=${this.apiKey}&format=json`
-      );
-
-      if (!response.ok) {
-        spinner.fail(`Failed to validate user ${username}`);
-        return false;
-      }
-
-      const data = (await response.json()) as UserInfoResponse;
+      const data = await this.api.getUserInfo(username);
 
       if (data.error) {
         spinner.fail(`User validation failed: ${data.message}`);
@@ -116,19 +109,7 @@ export class ScrobbleDuplicator {
     ).start();
 
     try {
-      const response = await fetch(
-        `${this.baseUrl}?method=user.getrecenttracks&user=${username}&api_key=${this.apiKey}&format=json&limit=${limit}&page=${page}`
-      );
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch tracks: ${response.statusText}`);
-      }
-
-      const data = (await response.json()) as RecentTracksResponse;
-
-      if (data.error) {
-        throw new Error(`API Error: ${data.message}`);
-      }
+      const data = await this.api.getRecentTracks(username, limit, page);
 
       const tracks = data.recenttracks?.track || [];
       const scrobbles: Scrobble[] = tracks
@@ -185,22 +166,24 @@ export class ScrobbleDuplicator {
   }
 
   async copyScrobbles(options: CopyOptions): Promise<void> {
-    const { sourceUser, targetUser, limit = 100 } = options;
+    const { sourceUser, limit = 100 } = options;
+
+    // Ensure authentication and get target user
+    const targetUser = await this.ensureAuthenticated();
 
     console.log(chalk.blue(`\n📋 Copy Plan:`));
     console.log(chalk.gray(`  Source: ${sourceUser}`));
-    console.log(chalk.gray(`  Target: ${targetUser}`));
+    console.log(chalk.gray(`  Target: ${targetUser} (authenticated user)`));
     console.log(chalk.gray(`  Limit: ${limit} scrobbles`));
     console.log(
       chalk.gray(`  Mode: ${this.dryRun ? 'Dry Run' : 'Live Copy'}\n`)
     );
 
-    // Validate both users
+    // Validate source user
     const sourceValid = await this.validateUser(sourceUser);
-    const targetValid = await this.validateUser(targetUser);
 
-    if (!sourceValid || !targetValid) {
-      throw new Error('User validation failed');
+    if (!sourceValid) {
+      throw new Error('Source user validation failed');
     }
 
     // Fetch scrobbles from source user
@@ -239,14 +222,76 @@ export class ScrobbleDuplicator {
       return;
     }
 
-    // TODO: Implement actual scrobbling to target user
-    // This will require Last.fm authentication and scrobbling API
-    console.log(
-      chalk.yellow('\n⚠️  Actual scrobbling implementation coming soon...')
-    );
-    console.log(
-      chalk.gray('This will require Last.fm authentication for the target user')
-    );
+    // Scrobble to target user
+    console.log(chalk.blue('\n🎵 Starting to scrobble tracks...'));
+
+    // Scrobble in batches of 50 (Last.fm API limit)
+    const batchSize = 50;
+    let successCount = 0;
+    let errorCount = 0;
+
+    for (let i = 0; i < scrobbles.length; i += batchSize) {
+      const batch = scrobbles.slice(i, i + batchSize);
+      const batchNumber = Math.floor(i / batchSize) + 1;
+      const totalBatches = Math.ceil(scrobbles.length / batchSize);
+
+      const batchSpinner = ora(
+        `Scrobbling batch ${batchNumber}/${totalBatches} (${batch.length} tracks)...`
+      ).start();
+
+      try {
+        const tracks = batch.map((scrobble) => {
+          const track: {
+            artist: string;
+            track: string;
+            timestamp: number;
+            album?: string;
+          } = {
+            artist: scrobble.artist,
+            track: scrobble.track,
+            timestamp: scrobble.timestamp,
+          };
+          if (scrobble.album) {
+            track.album = scrobble.album;
+          }
+          return track;
+        });
+
+        const result = await this.api.scrobble(tracks);
+
+        const accepted = parseInt(
+          result.scrobbles?.['@attr']?.accepted || '0',
+          10
+        );
+        const ignored = parseInt(
+          result.scrobbles?.['@attr']?.ignored || '0',
+          10
+        );
+
+        successCount += accepted;
+        errorCount += ignored;
+
+        batchSpinner.succeed(
+          `Batch ${batchNumber}/${totalBatches}: ${accepted} accepted, ${ignored} ignored`
+        );
+
+        // Small delay between batches to be respectful to the API
+        if (i + batchSize < scrobbles.length) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+      } catch (error) {
+        batchSpinner.fail(
+          `Batch ${batchNumber}/${totalBatches} failed: ${error instanceof Error ? error.message : error}`
+        );
+        errorCount += batch.length;
+      }
+    }
+
+    console.log(chalk.green(`\n✅ Scrobbling complete!`));
+    console.log(chalk.gray(`  Successfully scrobbled: ${successCount} tracks`));
+    if (errorCount > 0) {
+      console.log(chalk.yellow(`  Failed/ignored: ${errorCount} tracks`));
+    }
   }
 
   async browseAndSelectScrobbles(username: string): Promise<Scrobble | null> {
@@ -334,10 +379,13 @@ export class ScrobbleDuplicator {
 
   async copyFromScrobble(
     sourceUser: string,
-    _targetUser: string,
     startingScrobble: Scrobble
   ): Promise<void> {
+    // Ensure authentication and get target user
+    const targetUser = await this.ensureAuthenticated();
     console.log(chalk.blue('\n🎯 Starting copy operation...'));
+    console.log(chalk.gray(`Source: ${sourceUser}`));
+    console.log(chalk.gray(`Target: ${targetUser} (authenticated user)`));
     console.log(
       chalk.gray(`From: ${startingScrobble.artist} - ${startingScrobble.track}`)
     );
@@ -415,15 +463,78 @@ export class ScrobbleDuplicator {
         return;
       }
 
-      // TODO: Implement actual scrobbling
+      // Scrobble to target user
+      console.log(chalk.blue('\n🎵 Starting to scrobble tracks...'));
+
+      // Scrobble in batches of 50 (Last.fm API limit)
+      const batchSize = 50;
+      let successCount = 0;
+      let errorCount = 0;
+
+      for (let i = 0; i < allScrobbles.length; i += batchSize) {
+        const batch = allScrobbles.slice(i, i + batchSize);
+        const batchNumber = Math.floor(i / batchSize) + 1;
+        const totalBatches = Math.ceil(allScrobbles.length / batchSize);
+
+        const batchSpinner = ora(
+          `Scrobbling batch ${batchNumber}/${totalBatches} (${batch.length} tracks)...`
+        ).start();
+
+        try {
+          const tracks = batch.map((scrobble) => {
+            const track: {
+              artist: string;
+              track: string;
+              timestamp: number;
+              album?: string;
+            } = {
+              artist: scrobble.artist,
+              track: scrobble.track,
+              timestamp: scrobble.timestamp,
+            };
+            if (scrobble.album) {
+              track.album = scrobble.album;
+            }
+            return track;
+          });
+
+          const result = await this.api.scrobble(tracks);
+
+          const accepted = parseInt(
+            result.scrobbles?.['@attr']?.accepted || '0',
+            10
+          );
+          const ignored = parseInt(
+            result.scrobbles?.['@attr']?.ignored || '0',
+            10
+          );
+
+          successCount += accepted;
+          errorCount += ignored;
+
+          batchSpinner.succeed(
+            `Batch ${batchNumber}/${totalBatches}: ${accepted} accepted, ${ignored} ignored`
+          );
+
+          // Small delay between batches to be respectful to the API
+          if (i + batchSize < allScrobbles.length) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+          }
+        } catch (error) {
+          batchSpinner.fail(
+            `Batch ${batchNumber}/${totalBatches} failed: ${error instanceof Error ? error.message : error}`
+          );
+          errorCount += batch.length;
+        }
+      }
+
+      console.log(chalk.green(`\n✅ Scrobbling complete!`));
       console.log(
-        chalk.yellow('\n⚠️  Actual scrobbling implementation coming soon...')
+        chalk.gray(`  Successfully scrobbled: ${successCount} tracks`)
       );
-      console.log(
-        chalk.gray(
-          'This will require Last.fm authentication for the target user'
-        )
-      );
+      if (errorCount > 0) {
+        console.log(chalk.yellow(`  Failed/ignored: ${errorCount} tracks`));
+      }
     } catch (error) {
       spinner.fail(
         `Error collecting scrobbles: ${error instanceof Error ? error.message : error}`
@@ -434,10 +545,14 @@ export class ScrobbleDuplicator {
 
   async watchAndCopy(
     sourceUser: string,
-    _targetUser: string,
     intervalSeconds: number = 30
   ): Promise<void> {
+    // Ensure authentication and get target user
+    const targetUser = await this.ensureAuthenticated();
+
     console.log(chalk.blue('\n👀 Starting watch mode...'));
+    console.log(chalk.gray(`Source: ${sourceUser}`));
+    console.log(chalk.gray(`Target: ${targetUser} (authenticated user)`));
     console.log(chalk.gray('Press Ctrl+C to stop watching'));
 
     let lastCheckedTimestamp = Math.floor(Date.now() / 1000); // Current time in Unix timestamp
@@ -480,10 +595,53 @@ export class ScrobbleDuplicator {
             );
           });
 
-          // TODO: Copy these scrobbles to target user
-          console.log(
-            chalk.yellow('⚠️  Copying to target user not yet implemented')
-          );
+          // Copy these scrobbles to target user
+          if (!this.dryRun) {
+            try {
+              const tracks = newScrobbles.map((scrobble) => {
+                const track: {
+                  artist: string;
+                  track: string;
+                  timestamp: number;
+                  album?: string;
+                } = {
+                  artist: scrobble.artist,
+                  track: scrobble.track,
+                  timestamp: scrobble.timestamp,
+                };
+                if (scrobble.album) {
+                  track.album = scrobble.album;
+                }
+                return track;
+              });
+
+              const result = await this.api.scrobble(tracks);
+              const accepted = parseInt(
+                result.scrobbles?.['@attr']?.accepted || '0',
+                10
+              );
+              const ignored = parseInt(
+                result.scrobbles?.['@attr']?.ignored || '0',
+                10
+              );
+
+              console.log(
+                chalk.green(
+                  `✅ Copied: ${accepted} accepted, ${ignored} ignored`
+                )
+              );
+            } catch (error) {
+              console.error(
+                chalk.red(
+                  `❌ Error copying scrobbles: ${error instanceof Error ? error.message : error}`
+                )
+              );
+            }
+          } else {
+            console.log(
+              chalk.yellow('🔍 Dry run - scrobbles not actually copied')
+            );
+          }
 
           // Update last checked timestamp to the most recent scrobble
           lastCheckedTimestamp = Math.max(
